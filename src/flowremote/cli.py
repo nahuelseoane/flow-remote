@@ -8,6 +8,7 @@
 
 import argparse
 import asyncio
+import contextlib
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -19,7 +20,9 @@ CONNECT_TIMEOUT = 10  # seconds
 POWER_ATTEMPTS = 6  # right after turning off, the box ignores presses for a while
 CONFIRM_TIMEOUT = 5  # seconds to wait for the box to confirm each press
 
-YOUTUBE = "com.google.android.youtube.tv"
+YOUTUBE = "com.google.android.youtube.tv"  # the name the box reports
+YOUTUBE_LINK = "https://www.youtube.com"  # the box refuses to open apps by name
+APP_REPORT_TIMEOUT = 2  # seconds to wait for the box to say which app is open
 APP_TIMEOUT = 15  # seconds to wait for an app to open
 
 
@@ -74,10 +77,21 @@ async def set_power(remote, turn_on: bool) -> None:
 async def open_youtube(remote) -> None:
     if not remote.is_on:
         raise SystemExit("The box is off. Run: flow on")
-    opened = asyncio.Event()
-    remote.add_current_app_updated_callback(lambda app: app == YOUTUBE and opened.set())
+    reported, opened = asyncio.Event(), asyncio.Event()
+
+    def on_app(app: str) -> None:
+        reported.set()
+        if app == YOUTUBE:
+            opened.set()
+
+    remote.add_current_app_updated_callback(on_app)
+    # The box reports its current app just after connecting. Wait for it, so we
+    # don't reopen YouTube while something is playing.
+    if not remote.current_app:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(reported.wait(), APP_REPORT_TIMEOUT)
     if remote.current_app != YOUTUBE:
-        remote.send_launch_app_command(YOUTUBE)
+        remote.send_launch_app_command(YOUTUBE_LINK)
         try:
             await asyncio.wait_for(opened.wait(), APP_TIMEOUT)
         except TimeoutError:

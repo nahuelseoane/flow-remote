@@ -1,5 +1,6 @@
 """A fake box stands in for the real one: nothing here touches the network."""
 
+import asyncio
 import json
 
 import pytest
@@ -10,17 +11,21 @@ from flowremote import cli
 
 class FakeBox:
     def __init__(self, is_on=True, ignored_presses=0, connect_error=None, pair_error=None,
-                 current_app="home", opens_apps=True):
+                 current_app="home", late_app=None, opens_apps=True):
         self.is_on, self.ignored_presses = is_on, ignored_presses
         self.connect_error, self.pair_error = connect_error, pair_error
         self.keys, self.codes, self.callbacks = [], [], []
         self.current_app, self.opens_apps = current_app, opens_apps
+        self.late_app = late_app  # reported just after connecting
         self.launched, self.app_callbacks = [], []
         self.disconnected = False
 
     async def async_connect(self):
         if self.connect_error:
             raise self.connect_error
+        if self.late_app:
+            self.current_app = ""
+            asyncio.get_running_loop().call_later(0.01, self.show_app, self.late_app)
 
     async def async_generate_cert_if_missing(self): ...
     async def async_start_pairing(self): ...
@@ -46,9 +51,12 @@ class FakeBox:
     def send_launch_app_command(self, app):
         self.launched.append(app)
         if self.opens_apps:
-            self.current_app = app
-            for callback in self.app_callbacks:
-                callback(app)
+            self.show_app(cli.YOUTUBE)
+
+    def show_app(self, app):
+        self.current_app = app
+        for callback in self.app_callbacks:
+            callback(app)
 
     def disconnect(self):
         self.disconnected = True
@@ -103,13 +111,14 @@ def test_gives_up_when_box_never_confirms(use, monkeypatch):
 def test_youtube_opens_and_confirms(use, capsys):
     box = use(FakeBox())
     cli.main(["youtube"])
-    assert box.launched == [cli.YOUTUBE]
+    assert box.launched == [cli.YOUTUBE_LINK]
     assert capsys.readouterr().out == "YouTube is open.\n"
     assert box.disconnected
 
 
-def test_youtube_already_open_sends_nothing(use, capsys):
-    box = use(FakeBox(current_app=cli.YOUTUBE))
+@pytest.mark.parametrize("state", [{"current_app": cli.YOUTUBE}, {"late_app": cli.YOUTUBE}])
+def test_youtube_already_open_sends_nothing(use, capsys, state):
+    box = use(FakeBox(**state))
     cli.main(["youtube"])
     assert box.launched == []
     assert capsys.readouterr().out == "YouTube is open.\n"
