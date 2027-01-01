@@ -4,6 +4,7 @@
     flow off
     flow on
     flow youtube
+    flow ok
 """
 
 import argparse
@@ -24,6 +25,7 @@ YOUTUBE = "com.google.android.youtube.tv"  # the name the box reports
 YOUTUBE_LINK = "https://www.youtube.com"  # the box refuses to open apps by name
 APP_REPORT_TIMEOUT = 2  # seconds to wait for the box to say which app is open
 APP_TIMEOUT = 15  # seconds to wait for an app to open
+KEY_DELAY = 0.5  # seconds to let a key press go out before disconnecting
 
 
 def make_remote(host: str) -> AndroidTVRemote:
@@ -99,6 +101,15 @@ async def open_youtube(remote) -> None:
     print("YouTube is open.")
 
 
+async def press_ok(remote) -> None:
+    if not remote.is_on:
+        raise SystemExit("The box is off. Run: flow on")
+    remote.send_key_command("DPAD_CENTER")
+    await asyncio.sleep(KEY_DELAY)
+    # The box doesn't report what a key press did, so don't claim more than this.
+    print("OK sent.")
+
+
 async def run(action: Callable[[AndroidTVRemote], Awaitable[None]]) -> None:
     """Connect to the paired box, run one action and disconnect."""
     remote = make_remote(load_host())
@@ -116,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("on", help="Turn the box on")
     sub.add_parser("off", help="Turn the box off")
     sub.add_parser("youtube", help="Open YouTube on the box")
+    sub.add_parser("ok", help="Press OK, e.g. to choose the highlighted YouTube account")
     args = parser.parse_args(argv)
 
     actions = {
@@ -123,6 +135,7 @@ def main(argv: list[str] | None = None) -> None:
         "on": lambda: run(lambda remote: set_power(remote, True)),
         "off": lambda: run(lambda remote: set_power(remote, False)),
         "youtube": lambda: run(open_youtube),
+        "ok": lambda: run(press_ok),
     }
     try:
         asyncio.run(actions[args.command]())

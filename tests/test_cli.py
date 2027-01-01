@@ -138,6 +138,21 @@ def test_youtube_not_confirmed(use, monkeypatch):
         cli.main(["youtube"])
 
 
+def test_ok_presses_the_center_key(use, monkeypatch, capsys):
+    box = use(FakeBox())
+    monkeypatch.setattr(cli, "KEY_DELAY", 0)
+    cli.main(["ok"])
+    assert box.keys == ["DPAD_CENTER"]
+    assert capsys.readouterr().out == "OK sent.\n"
+
+
+def test_ok_when_box_is_off(use):
+    box = use(FakeBox(is_on=False))
+    with pytest.raises(SystemExit, match="flow on"):
+        cli.main(["ok"])
+    assert box.keys == []
+
+
 def test_not_paired(use):
     use(FakeBox(), paired=False)
     with pytest.raises(SystemExit, match="Not paired"):
