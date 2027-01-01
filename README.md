@@ -1,0 +1,61 @@
+# flow-remote
+
+Turn a Flow TV box on and off from the terminal, over the home network.
+
+Flow boxes that run Android TV accept the same remote control protocol as the
+Google TV phone app. This is a small command-line tool for it, built on
+[androidtvremote2](https://github.com/tronikos/androidtvremote2).
+
+```console
+$ flow off
+The box is off.
+$ flow on
+The box is on.
+$ flow on
+The box is already on.
+```
+
+## Setup
+
+With [uv](https://docs.astral.sh/uv/) and Python 3.12:
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install -e ".[dev]"
+```
+
+Find the box's IP address in your router's list of devices. Then pair once,
+with the box and the TV on, and type the code shown on the screen:
+
+```bash
+flow pair 192.168.1.50
+```
+
+The pairing key is saved in `~/.config/flow-remote`. It can control your box,
+so don't share it. If the box's IP address changes, pair again.
+
+## Design notes
+
+- **The box only has a power toggle.** `flow` reads the current state first and
+  presses the button only if needed, so running `flow off` twice never turns
+  the box back on.
+- **It waits for confirmation.** A command succeeds only when the box reports
+  its new state.
+- **It retries safely.** On the real box, a power press is sometimes ignored
+  right after turning off. `flow` presses again only if the box hasn't
+  confirmed the change after 5 seconds.
+- **Tests use a fake box**, so they run offline.
+
+## Limitations
+
+- It controls the box, not the TV. The TV may follow through HDMI-CEC
+  (Simplink on LG), if it's enabled on both.
+- Tested with one Flow box. `flow on` has only been tested after short periods
+  off.
+
+## Running tests
+
+```bash
+pytest
+```

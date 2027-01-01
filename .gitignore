@@ -1,0 +1,9 @@
+# Secrets: the pairing key lives in ~/.config/flow-remote, but never commit a copy
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
