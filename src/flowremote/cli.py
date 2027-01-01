@@ -1,13 +1,15 @@
-"""Turn a Flow box (Android TV) on and off over the home network.
+"""Control a Flow box (Android TV) over the home network.
 
     flow pair 192.168.1.50   # once, with the box on
     flow off
     flow on
+    flow youtube
 """
 
 import argparse
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from androidtvremote2 import AndroidTVRemote, CannotConnect, ConnectionClosed, InvalidAuth
@@ -16,6 +18,9 @@ CONFIG_DIR = Path.home() / ".config" / "flow-remote"
 CONNECT_TIMEOUT = 10  # seconds
 POWER_ATTEMPTS = 6  # right after turning off, the box ignores presses for a while
 CONFIRM_TIMEOUT = 5  # seconds to wait for the box to confirm each press
+
+YOUTUBE = "com.google.android.youtube.tv"
+APP_TIMEOUT = 15  # seconds to wait for an app to open
 
 
 def make_remote(host: str) -> AndroidTVRemote:
@@ -66,24 +71,47 @@ async def set_power(remote, turn_on: bool) -> None:
     raise SystemExit(f"The box didn't confirm that it turned {word}.")
 
 
-async def power(turn_on: bool) -> None:
+async def open_youtube(remote) -> None:
+    if not remote.is_on:
+        raise SystemExit("The box is off. Run: flow on")
+    opened = asyncio.Event()
+    remote.add_current_app_updated_callback(lambda app: app == YOUTUBE and opened.set())
+    if remote.current_app != YOUTUBE:
+        remote.send_launch_app_command(YOUTUBE)
+        try:
+            await asyncio.wait_for(opened.wait(), APP_TIMEOUT)
+        except TimeoutError:
+            raise SystemExit("The box didn't confirm that YouTube opened.")
+    print("YouTube is open.")
+
+
+async def run(action: Callable[[AndroidTVRemote], Awaitable[None]]) -> None:
+    """Connect to the paired box, run one action and disconnect."""
     remote = make_remote(load_host())
     try:
         await asyncio.wait_for(remote.async_connect(), CONNECT_TIMEOUT)
-        await set_power(remote, turn_on)
+        await action(remote)
     finally:
         remote.disconnect()
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="flow", description="Turn a Flow box on and off")
+    parser = argparse.ArgumentParser(prog="flow", description="Control a Flow box")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("pair", help="Pair once, with the box on").add_argument("host")
     sub.add_parser("on", help="Turn the box on")
     sub.add_parser("off", help="Turn the box off")
+    sub.add_parser("youtube", help="Open YouTube on the box")
     args = parser.parse_args(argv)
+
+    actions = {
+        "pair": lambda: pair(args.host),
+        "on": lambda: run(lambda remote: set_power(remote, True)),
+        "off": lambda: run(lambda remote: set_power(remote, False)),
+        "youtube": lambda: run(open_youtube),
+    }
     try:
-        asyncio.run(pair(args.host) if args.command == "pair" else power(args.command == "on"))
+        asyncio.run(actions[args.command]())
     except InvalidAuth:
         raise SystemExit("The box rejected the pairing. Run pair again and check the code.")
     except (CannotConnect, ConnectionClosed, TimeoutError):

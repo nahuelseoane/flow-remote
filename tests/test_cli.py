@@ -9,10 +9,13 @@ from flowremote import cli
 
 
 class FakeBox:
-    def __init__(self, is_on=True, ignored_presses=0, connect_error=None, pair_error=None):
+    def __init__(self, is_on=True, ignored_presses=0, connect_error=None, pair_error=None,
+                 current_app="home", opens_apps=True):
         self.is_on, self.ignored_presses = is_on, ignored_presses
         self.connect_error, self.pair_error = connect_error, pair_error
         self.keys, self.codes, self.callbacks = [], [], []
+        self.current_app, self.opens_apps = current_app, opens_apps
+        self.launched, self.app_callbacks = [], []
         self.disconnected = False
 
     async def async_connect(self):
@@ -36,6 +39,16 @@ class FakeBox:
             self.is_on = not self.is_on
             for callback in self.callbacks:
                 callback(self.is_on)
+
+    def add_current_app_updated_callback(self, callback):
+        self.app_callbacks.append(callback)
+
+    def send_launch_app_command(self, app):
+        self.launched.append(app)
+        if self.opens_apps:
+            self.current_app = app
+            for callback in self.app_callbacks:
+                callback(app)
 
     def disconnect(self):
         self.disconnected = True
@@ -85,6 +98,35 @@ def test_gives_up_when_box_never_confirms(use, monkeypatch):
     with pytest.raises(SystemExit, match="didn't confirm"):
         cli.main(["off"])
     assert len(box.keys) == cli.POWER_ATTEMPTS
+
+
+def test_youtube_opens_and_confirms(use, capsys):
+    box = use(FakeBox())
+    cli.main(["youtube"])
+    assert box.launched == [cli.YOUTUBE]
+    assert capsys.readouterr().out == "YouTube is open.\n"
+    assert box.disconnected
+
+
+def test_youtube_already_open_sends_nothing(use, capsys):
+    box = use(FakeBox(current_app=cli.YOUTUBE))
+    cli.main(["youtube"])
+    assert box.launched == []
+    assert capsys.readouterr().out == "YouTube is open.\n"
+
+
+def test_youtube_when_box_is_off(use):
+    box = use(FakeBox(is_on=False))
+    with pytest.raises(SystemExit, match="flow on"):
+        cli.main(["youtube"])
+    assert box.launched == []
+
+
+def test_youtube_not_confirmed(use, monkeypatch):
+    use(FakeBox(opens_apps=False))
+    monkeypatch.setattr(cli, "APP_TIMEOUT", 0.01)
+    with pytest.raises(SystemExit, match="didn't confirm that YouTube opened"):
+        cli.main(["youtube"])
 
 
 def test_not_paired(use):

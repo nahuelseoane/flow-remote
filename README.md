@@ -1,6 +1,7 @@
 # flow-remote
 
-Turn a Flow TV box on and off from the terminal, over the home network.
+Turn a Flow TV box on and off, and open YouTube on it, from the terminal, over
+the home network.
 
 Flow boxes that run Android TV accept the same remote control protocol as the
 Google TV phone app. This is a small command-line tool for it, built on
@@ -13,6 +14,8 @@ $ flow on
 The box is on.
 $ flow on
 The box is already on.
+$ flow youtube
+YouTube is open.
 ```
 
 ## Setup
@@ -41,7 +44,7 @@ so don't share it. If the box's IP address changes, pair again.
   presses the button only if needed, so running `flow off` twice never turns
   the box back on.
 - **It waits for confirmation.** A command succeeds only when the box reports
-  its new state.
+  its new state, or that YouTube is the app on screen.
 - **It retries safely.** On the real box, a power press is sometimes ignored
   right after turning off. `flow` presses again only if the box hasn't
   confirmed the change after 5 seconds.
