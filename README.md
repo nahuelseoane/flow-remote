@@ -43,6 +43,18 @@ flow pair 192.168.1.50
 The pairing key is saved in `~/.config/flow-remote`. It can control your box,
 so don't share it. If the box's IP address changes, pair again.
 
+### LG TV (optional)
+
+`flow off` can also turn off an LG NetCast TV (2012-2013 models). Pair once,
+with the TV on, and type the key it shows:
+
+```bash
+flow pair-lg 192.168.1.60
+```
+
+To turn the TV on with `flow on`, enable Simplink and its automatic power
+option on the LG, and HDMI-CEC on the box.
+
 ## Design notes
 
 - **The box only has a power toggle.** `flow` reads the current state first and
@@ -58,8 +70,8 @@ so don't share it. If the box's IP address changes, pair again.
 
 ## Limitations
 
-- It controls the box, not the TV. The TV may follow through HDMI-CEC
-  (Simplink on LG), if it's enabled on both.
+- It can turn off an LG NetCast TV, but not turn it on: that depends on
+  HDMI-CEC. Newer LG TVs (webOS) use a different protocol.
 - Tested with one Flow box. `flow on` has only been tested after short periods
   off.
 

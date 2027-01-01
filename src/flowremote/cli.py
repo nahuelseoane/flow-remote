@@ -1,6 +1,7 @@
-"""Control a Flow box (Android TV) over the home network.
+"""Control a Flow box (Android TV), and turn off its LG TV, over the home network.
 
     flow pair 192.168.1.50   # once, with the box on
+    flow pair-lg 192.168.1.60   # optional, once, with the LG on
     flow off
     flow on
     flow youtube
@@ -15,6 +16,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from androidtvremote2 import AndroidTVRemote, CannotConnect, ConnectionClosed, InvalidAuth
+
+from flowremote import lg
 
 CONFIG_DIR = Path.home() / ".config" / "flow-remote"
 CONNECT_TIMEOUT = 10  # seconds
@@ -120,20 +123,30 @@ async def run(action: Callable[[AndroidTVRemote], Awaitable[None]]) -> None:
         remote.disconnect()
 
 
+async def turn_off() -> None:
+    """Turn off the box and then the LG, if it's paired."""
+    await run(lambda remote: set_power(remote, False))
+    config = CONFIG_DIR / "lg.json"
+    if config.exists():
+        await asyncio.to_thread(lg.turn_off, config)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="flow", description="Control a Flow box")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("pair", help="Pair once, with the box on").add_argument("host")
+    sub.add_parser("pair-lg", help="Pair an LG TV once, with the TV on").add_argument("host")
     sub.add_parser("on", help="Turn the box on")
-    sub.add_parser("off", help="Turn the box off")
+    sub.add_parser("off", help="Turn the box off, and the LG if it's paired")
     sub.add_parser("youtube", help="Open YouTube on the box")
     sub.add_parser("ok", help="Press OK, e.g. to choose the highlighted YouTube account")
     args = parser.parse_args(argv)
 
     actions = {
         "pair": lambda: pair(args.host),
+        "pair-lg": lambda: asyncio.to_thread(lg.pair, args.host, CONFIG_DIR / "lg.json"),
         "on": lambda: run(lambda remote: set_power(remote, True)),
-        "off": lambda: run(lambda remote: set_power(remote, False)),
+        "off": turn_off,
         "youtube": lambda: run(open_youtube),
         "ok": lambda: run(press_ok),
     }
