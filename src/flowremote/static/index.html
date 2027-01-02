@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flow remote</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12343b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root { color-scheme: dark; --bg: #12343b; --key: #1f4d56; --press: #2f6a75; --ink: #f6f1e4; --soft: #b5cccb; --hot: #ff6f59; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink);
+  font: 600 17px/1.3 system-ui, sans-serif;
+  padding: calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom));
+}
+main { max-width: 380px; margin: auto; display: grid; gap: clamp(10px, 1.8dvh, 22px); }
+header { display: flex; justify-content: space-between; align-items: baseline; }
+h1 { font-size: 24px; margin: 0; }
+#state { color: var(--soft); }
+button {
+  font: inherit; color: inherit; background: var(--key); border: 0; border-radius: 18px;
+  min-height: clamp(48px, 7dvh, 56px); padding: 0 8px; cursor: pointer; display: grid; place-items: center;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
+}
+button:active { background: var(--press); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+[data-c=off] { background: var(--hot); color: #2b0d07; }
+[data-c=off]:active { background: #ff8f7d; }
+.pad {
+  width: min(100%, 32dvh, 300px); min-width: 200px; aspect-ratio: 1; margin: auto; border-radius: 50%;
+  background: var(--key); display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+}
+.pad button { background: none; border-radius: 50%; min-height: 0; }
+.pad button:active { background: var(--press); }
+.pad .ok, .pad .ok:active { background: var(--ink); color: var(--bg); font-size: 20px; }
+.pad .ok:active { opacity: .8; }
+#message { min-height: 1.3em; margin: 0; text-align: center; color: var(--soft); font-weight: 500; }
+#message.error { color: #ffb3a6; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Flow remote</h1><span id="state">Connecting…</span></header>
+
+  <div class="row">
+    <button data-c="on">Turn on</button>
+    <button data-c="off">Turn off</button>
+  </div>
+
+  <div class="pad">
+    <button data-c="up" aria-label="Up" style="grid-area:1/2"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+    <button data-c="left" aria-label="Left" style="grid-area:2/1"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button data-c="ok" class="ok" style="grid-area:2/2">OK</button>
+    <button data-c="right" aria-label="Right" style="grid-area:2/3"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button data-c="down" aria-label="Down" style="grid-area:3/2"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
+
+  <div class="row">
+    <button data-c="back">Back</button>
+    <button data-c="home">Home</button>
+  </div>
+
+  <div class="row">
+    <button data-c="youtube">YouTube</button>
+    <button data-c="netflix">Netflix</button>
+  </div>
+
+  <div class="row">
+    <button data-c="previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M18 6v12l-9-6zM6 6v12"/></svg></button>
+    <button data-c="play-pause" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M4 6v12l9-6zM17 6v12M21 6v12"/></svg></button>
+    <button data-c="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 6v12l9-6zM18 6v12"/></svg></button>
+  </div>
+
+  <div class="row" id="volume" hidden>
+    <button data-c="volume-down" aria-label="TV volume down"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 12h5"/></svg></button>
+    <button data-c="mute">Mute</button>
+    <button data-c="volume-up" aria-label="TV volume up"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 12h5M18.5 9.5v5"/></svg></button>
+  </div>
+
+  <p id="message" role="status"></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// These take a few seconds, so the page says what it's doing.
+const SLOW = { on: "Turning on…", off: "Turning off…", youtube: "Opening YouTube…", netflix: "Opening Netflix…" };
+
+function say(text, isError = false) {
+  $("message").textContent = text;
+  $("message").className = isError ? "error" : "";
+}
+
+async function call(path, method) {
+  let response;
+  try {
+    response = await fetch("/api/" + path, { method, headers: { "X-Flow-Remote": "1" } });
+  } catch {
+    throw new Error("Couldn't reach the computer. Is flow web running?");
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.message || body.detail || "Something went wrong.");
+  return body;
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const state = await call("state", "GET");
+    $("state").textContent = state.on ? "Box on" : "Box off";
+    $("volume").hidden = !state.lg;
+  } catch (error) {
+    $("state").textContent = "Not connected";
+    say(error.message, true);
+  }
+}
+
+document.querySelectorAll("button").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const command = button.dataset.c;
+    const slow = command in SLOW;
+    if (slow) button.disabled = true;
+    say(SLOW[command] || "");
+    try {
+      say((await call(command, "POST")).message);
+    } catch (error) {
+      say(error.message, true);
+    }
+    button.disabled = false;
+    if (slow) refresh();
+  });
+});
+
+refresh();
+setInterval(refresh, 10000);
+document.addEventListener("visibilitychange", refresh);
+</script>
+</body>
+</html>

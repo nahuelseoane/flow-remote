@@ -1,6 +1,6 @@
-"""Turn off an LG NetCast TV (2012-2013 models) over the home network.
+"""Turn off an LG NetCast TV (2012-2013 models), or press its keys, over the home network.
 
-Only "off" is here: these TVs leave the network when they're off. The Flow box
+Turning it on isn't here: these TVs leave the network when they're off. The Flow box
 wakes the TV through HDMI-CEC (Simplink) instead.
 """
 
@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 
 from pylgnetcast import LG_COMMAND, AccessTokenError, LgNetCastClient, SessionIdError
+
+from flowremote.errors import FlowError
 
 PORT = 8080
 CONNECT_TIMEOUT = 2  # seconds
@@ -35,9 +37,9 @@ def pair(host: str, config: Path) -> None:
         with LgNetCastClient(host, key):
             pass
     except SessionIdError:
-        raise SystemExit("The LG rejected the key. Run pair-lg again and check it.")
+        raise FlowError("The LG rejected the key. Run pair-lg again and check it.")
     except OSError:
-        raise SystemExit("Couldn't reach the LG. Check its IP and that it's on.")
+        raise FlowError("Couldn't reach the LG. Check its IP and that it's on.")
     # The key controls the TV, so keep the file private from the start.
     config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     config.touch(mode=0o600)
@@ -45,26 +47,36 @@ def pair(host: str, config: Path) -> None:
     print("LG paired.")
 
 
-def turn_off(config: Path) -> None:
+def press(config: Path, command: int) -> None:
+    """Press one key, such as LG_COMMAND.VOLUME_UP."""
+    saved = json.loads(config.read_text())
+    try:
+        with LgNetCastClient(saved["host"], saved["key"]) as tv:
+            tv.send_command(command)
+    except SessionIdError:
+        raise FlowError("The LG rejected the saved key. Run: flow pair-lg TV_IP")
+    except OSError:
+        raise FlowError("Couldn't reach the LG. Is it on?")
+
+
+def turn_off(config: Path) -> str:
     saved = json.loads(config.read_text())
     host = saved["host"]
     # POWER is a toggle, so never press it unless the TV is there.
     if not is_reachable(host):
-        print("The LG is already off, or not on the network.")
-        return
+        return "The LG is already off, or not on the network."
     try:
         with LgNetCastClient(host, saved["key"]) as tv:
             # The TV may drop the connection while it turns off.
             with contextlib.suppress(OSError):
                 tv.send_command(LG_COMMAND.POWER)
     except SessionIdError:
-        raise SystemExit("The LG rejected the saved key. Run: flow pair-lg TV_IP")
+        raise FlowError("The LG rejected the saved key. Run: flow pair-lg TV_IP")
     except OSError:
-        raise SystemExit("The LG stopped answering before it could be turned off.")
+        raise FlowError("The LG stopped answering before it could be turned off.")
     deadline = time.monotonic() + OFF_TIMEOUT
     while time.monotonic() < deadline:
         if not is_reachable(host):
-            print("The LG is off.")
-            return
+            return "The LG is off."
         time.sleep(POLL_DELAY)
-    raise SystemExit("The LG didn't confirm that it turned off.")
+    raise FlowError("The LG didn't confirm that it turned off.")

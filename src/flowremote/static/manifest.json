@@ -1,0 +1,9 @@
+{
+  "name": "Flow remote",
+  "short_name": "Remote",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12343b",
+  "theme_color": "#12343b",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}
