@@ -5,6 +5,7 @@
     flow off
     flow on
     flow youtube
+    flow netflix
     flow ok
     flow web   # a remote control page for your phone
 """
@@ -14,6 +15,7 @@ import asyncio
 import contextlib
 import json
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from androidtvremote2 import AndroidTVRemote, CannotConnect, ConnectionClosed, InvalidAuth
@@ -26,8 +28,18 @@ CONNECT_TIMEOUT = 10  # seconds
 POWER_ATTEMPTS = 6  # right after turning off, the box ignores presses for a while
 CONFIRM_TIMEOUT = 5  # seconds to wait for the box to confirm each press
 
-YOUTUBE = "com.google.android.youtube.tv"  # the name the box reports
-YOUTUBE_LINK = "https://www.youtube.com"  # the box refuses to open apps by name
+
+@dataclass(frozen=True)
+class App:
+    title: str
+    package: str  # the name the box reports
+    link: str  # the box refuses to open apps by name
+
+
+APPS = {
+    "youtube": App("YouTube", "com.google.android.youtube.tv", "https://www.youtube.com"),
+    "netflix": App("Netflix", "com.netflix.ninja", "https://www.netflix.com/title"),
+}
 APP_REPORT_TIMEOUT = 2  # seconds to wait for the box to say which app is open
 APP_TIMEOUT = 15  # seconds to wait for an app to open
 KEY_DELAY = 0.5  # seconds to let a key press go out before disconnecting
@@ -85,32 +97,32 @@ async def set_power(remote, turn_on: bool) -> str:
     raise FlowError(f"The box didn't confirm that it turned {word}.")
 
 
-async def open_youtube(remote) -> str:
+async def open_app(remote, app: App) -> str:
     if not remote.is_on:
         raise FlowError("The box is off. Run: flow on")
     reported, opened = asyncio.Event(), asyncio.Event()
 
-    def on_app(app: str) -> None:
+    def on_app(package: str) -> None:
         reported.set()
-        if app == YOUTUBE:
+        if package == app.package:
             opened.set()
 
     remote.add_current_app_updated_callback(on_app)
     try:
         # The box reports its current app just after connecting. Wait for it, so
-        # we don't reopen YouTube while something is playing.
+        # we don't reopen an app while something is playing.
         if not remote.current_app:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(reported.wait(), APP_REPORT_TIMEOUT)
-        if remote.current_app != YOUTUBE:
-            remote.send_launch_app_command(YOUTUBE_LINK)
+        if remote.current_app != app.package:
+            remote.send_launch_app_command(app.link)
             try:
                 await asyncio.wait_for(opened.wait(), APP_TIMEOUT)
             except TimeoutError:
-                raise FlowError("The box didn't confirm that YouTube opened.")
+                raise FlowError(f"The box didn't confirm that {app.title} opened.")
     finally:
         remote.remove_current_app_updated_callback(on_app)
-    return "YouTube is open."
+    return f"{app.title} is open."
 
 
 async def press_ok(remote) -> str:
@@ -154,7 +166,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("pair-lg", help="Pair an LG TV once, with the TV on").add_argument("host")
     sub.add_parser("on", help="Turn the box on")
     sub.add_parser("off", help="Turn the box off, and the LG if it's paired")
-    sub.add_parser("youtube", help="Open YouTube on the box")
+    for name, app in APPS.items():
+        sub.add_parser(name, help=f"Open {app.title} on the box")
     sub.add_parser("ok", help="Press OK, e.g. to choose the highlighted YouTube account")
     web = sub.add_parser("web", help="Serve a remote control page for your phone")
     web.add_argument("--port", type=int, default=8765)
@@ -165,9 +178,10 @@ def main(argv: list[str] | None = None) -> None:
         "pair-lg": lambda: asyncio.to_thread(lg.pair, args.host, CONFIG_DIR / "lg.json"),
         "on": lambda: run(lambda remote: set_power(remote, True)),
         "off": turn_off,
-        "youtube": lambda: run(open_youtube),
         "ok": lambda: run(press_ok),
     }
+    if args.command in APPS:
+        actions[args.command] = lambda: run(lambda remote: open_app(remote, APPS[args.command]))
     try:
         if args.command == "web":
             serve(args.port)

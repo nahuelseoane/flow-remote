@@ -92,15 +92,15 @@ class Controller:
                 if lg_config().exists():
                     message += " " + await asyncio.to_thread(lg.turn_off, lg_config())
                 return message
-            if command == "youtube":
-                return await cli.open_youtube(remote)
+            if command in cli.APPS:
+                return await cli.open_app(remote, cli.APPS[command])
             if not remote.is_on:
                 raise FlowError("The box is off.")
             remote.send_key_command(BOX_KEYS[command])
             return ""
 
 
-COMMANDS = {"on", "off", "youtube", *BOX_KEYS, *LG_KEYS}
+COMMANDS = {"on", "off", *cli.APPS, *BOX_KEYS, *LG_KEYS}
 
 
 def lg_config() -> Path:

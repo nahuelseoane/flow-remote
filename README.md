@@ -16,6 +16,8 @@ $ flow on
 The box is already on.
 $ flow youtube
 YouTube is open.
+$ flow netflix
+Netflix is open.
 $ flow ok
 OK sent.
 ```
@@ -82,7 +84,7 @@ open the port to the internet.
   presses the button only if needed, so running `flow off` twice never turns
   the box back on.
 - **It waits for confirmation.** A command succeeds only when the box reports
-  its new state, or that YouTube is the app on screen.
+  its new state, or that the app is on screen.
   Plain key presses, such as `flow ok`, are the exception: the box doesn't
   report what they did.
 - **It retries safely.** On the real box, a power press is sometimes ignored

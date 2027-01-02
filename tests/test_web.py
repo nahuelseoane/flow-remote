@@ -112,6 +112,12 @@ def test_key_when_the_box_is_off(start):
     assert box.keys == []
 
 
+def test_opens_netflix(start):
+    box = WebBox()
+    assert start(box).post("/api/netflix").json() == {"message": "Netflix is open."}
+    assert box.launched == [cli.APPS["netflix"].link]
+
+
 def test_volume_goes_to_the_lg(start):
     box, tv = WebBox(), FakeLG(obeys=False)
     assert start(box, tv).post("/api/volume-up").status_code == 200

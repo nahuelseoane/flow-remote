@@ -57,7 +57,7 @@ class FakeBox:
     def send_launch_app_command(self, app):
         self.launched.append(app)
         if self.opens_apps:
-            self.show_app(cli.YOUTUBE)
+            self.show_app(next(a.package for a in cli.APPS.values() if a.link == app))
 
     def show_app(self, app):
         self.current_app = app
@@ -114,15 +114,17 @@ def test_gives_up_when_box_never_confirms(use, monkeypatch):
     assert len(box.keys) == cli.POWER_ATTEMPTS
 
 
-def test_youtube_opens_and_confirms(use, capsys):
+@pytest.mark.parametrize("command, title", [("youtube", "YouTube"), ("netflix", "Netflix")])
+def test_opens_an_app_and_confirms(use, capsys, command, title):
     box = use(FakeBox())
-    cli.main(["youtube"])
-    assert box.launched == [cli.YOUTUBE_LINK]
-    assert capsys.readouterr().out == "YouTube is open.\n"
+    cli.main([command])
+    assert box.launched == [cli.APPS[command].link]
+    assert box.current_app == cli.APPS[command].package
+    assert capsys.readouterr().out == f"{title} is open.\n"
     assert box.disconnected
 
 
-@pytest.mark.parametrize("state", [{"current_app": cli.YOUTUBE}, {"late_app": cli.YOUTUBE}])
+@pytest.mark.parametrize("state", [{"current_app": cli.APPS["youtube"].package}, {"late_app": cli.APPS["youtube"].package}])
 def test_youtube_already_open_sends_nothing(use, capsys, state):
     box = use(FakeBox(**state))
     cli.main(["youtube"])
