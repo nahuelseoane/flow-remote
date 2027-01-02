@@ -146,3 +146,13 @@ def test_web_command_needs_pairing(use):  # noqa: F811
     use(FakeBox(), paired=False)
     with pytest.raises(SystemExit, match="Not paired"):
         cli.main(["web"])
+
+
+def test_web_listens_only_on_the_home_network(use, monkeypatch, capsys):  # noqa: F811
+    use(FakeBox())
+    started = {}
+    monkeypatch.setattr(web, "own_ip", lambda box: "192.168.1.10")
+    monkeypatch.setattr(web.uvicorn, "run", lambda app, **options: started.update(options))
+    cli.main(["web"])
+    assert (started["host"], started["port"]) == ("192.168.1.10", 8765)
+    assert "http://192.168.1.10:8765" in capsys.readouterr().out

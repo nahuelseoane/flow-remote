@@ -171,6 +171,8 @@ def own_ip(box: str) -> str:
 
 
 def serve(port: int) -> None:
-    host = cli.load_host()  # fail now, not on the first tap
-    print(f"Open http://{own_ip(host)}:{port} on your phone. Press Ctrl+C to stop.")
-    uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="warning")
+    box = cli.load_host()  # fail now, not on the first tap
+    # Only the home network, not every network this computer is on (a VPN, say).
+    host = own_ip(box)
+    print(f"Open http://{host}:{port} on your phone. Press Ctrl+C to stop.")
+    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
