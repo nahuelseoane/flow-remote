@@ -38,6 +38,9 @@ class FakeBox:
     def add_is_on_updated_callback(self, callback):
         self.callbacks.append(callback)
 
+    def remove_is_on_updated_callback(self, callback):
+        self.callbacks.remove(callback)
+
     def send_key_command(self, key):
         self.keys.append(key)
         if len(self.keys) > self.ignored_presses:
@@ -47,6 +50,9 @@ class FakeBox:
 
     def add_current_app_updated_callback(self, callback):
         self.app_callbacks.append(callback)
+
+    def remove_current_app_updated_callback(self, callback):
+        self.app_callbacks.remove(callback)
 
     def send_launch_app_command(self, app):
         self.launched.append(app)

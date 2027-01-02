@@ -6,6 +6,7 @@
     flow on
     flow youtube
     flow ok
+    flow web   # a remote control page for your phone
 """
 
 import argparse
@@ -18,6 +19,7 @@ from pathlib import Path
 from androidtvremote2 import AndroidTVRemote, CannotConnect, ConnectionClosed, InvalidAuth
 
 from flowremote import lg
+from flowremote.errors import FlowError
 
 CONFIG_DIR = Path.home() / ".config" / "flow-remote"
 CONNECT_TIMEOUT = 10  # seconds
@@ -40,7 +42,7 @@ def make_remote(host: str) -> AndroidTVRemote:
 def load_host() -> str:
     config = CONFIG_DIR / "config.json"
     if not config.exists():
-        raise SystemExit("Not paired yet. Run: flow pair BOX_IP")
+        raise FlowError("Not paired yet. Run: flow pair BOX_IP")
     return json.loads(config.read_text())["host"]
 
 
@@ -59,29 +61,33 @@ async def pair(host: str) -> None:
     print("Paired.")
 
 
-async def set_power(remote, turn_on: bool) -> None:
+async def set_power(remote, turn_on: bool) -> str:
     word = "on" if turn_on else "off"
     if remote.is_on == turn_on:
-        print(f"The box is already {word}.")
-        return
+        return f"The box is already {word}."
     changed = asyncio.Event()
-    remote.add_is_on_updated_callback(lambda is_on: is_on == turn_on and changed.set())
+
+    def on_power(is_on: bool) -> None:
+        if is_on == turn_on:
+            changed.set()
+
+    remote.add_is_on_updated_callback(on_power)
     # The box sometimes ignores a press, so try again. POWER is a toggle: only
     # press it again if the box hasn't confirmed the change.
-    for _ in range(POWER_ATTEMPTS):
-        remote.send_key_command("POWER")
-        try:
-            await asyncio.wait_for(changed.wait(), CONFIRM_TIMEOUT)
-        except TimeoutError:
-            continue
-        print(f"The box is {word}.")
-        return
-    raise SystemExit(f"The box didn't confirm that it turned {word}.")
+    try:
+        for _ in range(POWER_ATTEMPTS):
+            remote.send_key_command("POWER")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(changed.wait(), CONFIRM_TIMEOUT)
+                return f"The box is {word}."
+    finally:
+        remote.remove_is_on_updated_callback(on_power)
+    raise FlowError(f"The box didn't confirm that it turned {word}.")
 
 
-async def open_youtube(remote) -> None:
+async def open_youtube(remote) -> str:
     if not remote.is_on:
-        raise SystemExit("The box is off. Run: flow on")
+        raise FlowError("The box is off. Run: flow on")
     reported, opened = asyncio.Event(), asyncio.Event()
 
     def on_app(app: str) -> None:
@@ -90,35 +96,38 @@ async def open_youtube(remote) -> None:
             opened.set()
 
     remote.add_current_app_updated_callback(on_app)
-    # The box reports its current app just after connecting. Wait for it, so we
-    # don't reopen YouTube while something is playing.
-    if not remote.current_app:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(reported.wait(), APP_REPORT_TIMEOUT)
-    if remote.current_app != YOUTUBE:
-        remote.send_launch_app_command(YOUTUBE_LINK)
-        try:
-            await asyncio.wait_for(opened.wait(), APP_TIMEOUT)
-        except TimeoutError:
-            raise SystemExit("The box didn't confirm that YouTube opened.")
-    print("YouTube is open.")
+    try:
+        # The box reports its current app just after connecting. Wait for it, so
+        # we don't reopen YouTube while something is playing.
+        if not remote.current_app:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(reported.wait(), APP_REPORT_TIMEOUT)
+        if remote.current_app != YOUTUBE:
+            remote.send_launch_app_command(YOUTUBE_LINK)
+            try:
+                await asyncio.wait_for(opened.wait(), APP_TIMEOUT)
+            except TimeoutError:
+                raise FlowError("The box didn't confirm that YouTube opened.")
+    finally:
+        remote.remove_current_app_updated_callback(on_app)
+    return "YouTube is open."
 
 
-async def press_ok(remote) -> None:
+async def press_ok(remote) -> str:
     if not remote.is_on:
-        raise SystemExit("The box is off. Run: flow on")
+        raise FlowError("The box is off. Run: flow on")
     remote.send_key_command("DPAD_CENTER")
     await asyncio.sleep(KEY_DELAY)
     # The box doesn't report what a key press did, so don't claim more than this.
-    print("OK sent.")
+    return "OK sent."
 
 
-async def run(action: Callable[[AndroidTVRemote], Awaitable[None]]) -> None:
-    """Connect to the paired box, run one action and disconnect."""
+async def run(action: Callable[[AndroidTVRemote], Awaitable[str]]) -> None:
+    """Connect to the paired box, run one action, print its result and disconnect."""
     remote = make_remote(load_host())
     try:
         await asyncio.wait_for(remote.async_connect(), CONNECT_TIMEOUT)
-        await action(remote)
+        print(await action(remote))
     finally:
         remote.disconnect()
 
@@ -128,7 +137,14 @@ async def turn_off() -> None:
     await run(lambda remote: set_power(remote, False))
     config = CONFIG_DIR / "lg.json"
     if config.exists():
-        await asyncio.to_thread(lg.turn_off, config)
+        print(await asyncio.to_thread(lg.turn_off, config))
+
+
+def serve(port: int) -> None:
+    # Imported here so the other commands don't wait for the web libraries.
+    from flowremote import web
+
+    web.serve(port)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -140,6 +156,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("off", help="Turn the box off, and the LG if it's paired")
     sub.add_parser("youtube", help="Open YouTube on the box")
     sub.add_parser("ok", help="Press OK, e.g. to choose the highlighted YouTube account")
+    web = sub.add_parser("web", help="Serve a remote control page for your phone")
+    web.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
 
     actions = {
@@ -151,7 +169,12 @@ def main(argv: list[str] | None = None) -> None:
         "ok": lambda: run(press_ok),
     }
     try:
-        asyncio.run(actions[args.command]())
+        if args.command == "web":
+            serve(args.port)
+        else:
+            asyncio.run(actions[args.command]())
+    except FlowError as error:
+        raise SystemExit(str(error))
     except InvalidAuth:
         raise SystemExit("The box rejected the pairing. Run pair again and check the code.")
     except (CannotConnect, ConnectionClosed, TimeoutError):
