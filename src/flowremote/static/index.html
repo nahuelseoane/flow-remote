@@ -35,6 +35,8 @@ svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width:
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 [data-c=off] { background: var(--hot); color: #2b0d07; }
 [data-c=off]:active { background: #ff8f7d; }
+.app { grid-auto-flow: column; justify-content: center; gap: 10px; }
+.app svg { stroke: none; }
 .pad {
   width: min(100%, 32dvh, 300px); min-width: 200px; aspect-ratio: 1; margin: auto; border-radius: 50%;
   background: var(--key); display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
@@ -67,12 +69,12 @@ svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width:
 
   <div class="row">
     <button data-c="back">Back</button>
-    <button data-c="home">Home</button>
+    <button data-c="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 11.5 9-8 9 8M5.5 9.5V20h13V9.5M10 20v-6h4v6"/></svg></button>
   </div>
 
   <div class="row">
-    <button data-c="youtube">YouTube</button>
-    <button data-c="netflix">Netflix</button>
+    <button data-c="youtube" class="app"><svg viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="4.5" fill="#f03"/><path d="m10 8.5 6 3.5-6 3.5z" fill="#fff"/></svg>YouTube</button>
+    <button data-c="netflix" class="app"><svg viewBox="0 0 24 24"><path d="M6 2h4v20H6zM14 2h4v20h-4z" fill="#b1060f"/><path d="M6 2h4l8 20h-4z" fill="#f5333f"/></svg>Netflix</button>
   </div>
 
   <div class="row">
